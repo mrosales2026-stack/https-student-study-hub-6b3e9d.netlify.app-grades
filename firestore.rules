@@ -1,0 +1,278 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'photoURL', 'university', 'major',
+          'semester', 'dailyGoalMinutes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'photoURL', 'university', 'major',
+          'semester', 'dailyGoalMinutes', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && isValidId(data.uid) && data.uid == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.photoURL is string && data.photoURL.size() <= 500
+        && data.university is string && data.university.size() <= 120
+        && data.major is string && data.major.size() <= 100
+        && data.semester is string && data.semester.size() <= 40
+        && data.dailyGoalMinutes is int && data.dailyGoalMinutes >= 15 && data.dailyGoalMinutes <= 720
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'emailVerified', 'authProvider', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'emailVerified', 'authProvider', 'createdAt', 'updatedAt'])
+        && data.uid is string && isValidId(data.uid) && data.uid == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.emailVerified is bool
+        && data.authProvider is string && data.authProvider.size() >= 1 && data.authProvider.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudyTask(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'subject', 'priority', 'status',
+          'dueDate', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'subject', 'priority', 'status',
+          'dueDate', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60
+        && data.priority in ['low', 'medium', 'high']
+        && data.status in ['todo', 'in_progress', 'completed']
+        && data.dueDate is string && data.dueDate.size() <= 20 && data.dueDate.matches('^(\\d{4}-\\d{2}-\\d{2})?$')
+        && data.notes is string && data.notes.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudyNote(data, userId) {
+      return data.keys().hasAll(['ownerId', 'subjectId', 'title', 'content', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'subjectId', 'title', 'content', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == userId
+        && data.subjectId is string && isValidId(data.subjectId) && data.subjectId.size() <= 60
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 4000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudySession(data, userId) {
+      return data.keys().hasAll(['ownerId', 'subject', 'durationMinutes', 'mode', 'completedAt'])
+        && data.keys().hasOnly(['ownerId', 'subject', 'durationMinutes', 'mode', 'completedAt'])
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == userId
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60
+        && data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 480
+        && data.mode in ['focus', 'deep_work', 'break']
+        && data.completedAt is timestamp;
+    }
+
+    function isValidLearningProgress(data, userId) {
+      return data.keys().hasAll(['ownerId', 'itemType', 'subjectId', 'bookmarked', 'mastered', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'itemType', 'subjectId', 'bookmarked', 'mastered', 'updatedAt'])
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == userId
+        && data.itemType in ['material', 'question']
+        && data.subjectId is string && isValidId(data.subjectId) && data.subjectId.size() <= 60
+        && data.bookmarked is bool
+        && data.mastered is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCgpaSemester(data, userId) {
+      return data.keys().hasAll(['ownerId', 'semesterName', 'scale', 'courses', 'totalCredits', 'gpa', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'semesterName', 'scale', 'courses', 'totalCredits', 'gpa', 'updatedAt'])
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == userId
+        && data.semesterName is string && data.semesterName.size() >= 1 && data.semesterName.size() <= 60
+        && (data.scale == 4 || data.scale == 10)
+        && data.courses is list && data.courses.size() <= 15
+        && (data.courses.size() == 0 || (
+          data.courses[0] is map
+          && data.courses[0].keys().hasAll(['name', 'credits', 'gradePoint'])
+          && data.courses[0].keys().hasOnly(['name', 'credits', 'gradePoint'])
+          && data.courses[0].name is string && data.courses[0].name.size() <= 80
+          && (data.courses[0].credits is int || data.courses[0].credits is float)
+          && (data.courses[0].gradePoint is int || data.courses[0].gradePoint is float)
+        ))
+        && (data.totalCredits is int || data.totalCredits is float) && data.totalCredits >= 0 && data.totalCredits <= 100
+        && (data.gpa is int || data.gpa is float) && data.gpa >= 0 && data.gpa <= 10
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'photoURL', 'university', 'major',
+          'semester', 'dailyGoalMinutes', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && docId == 'info' && isOwner(userId);
+        allow list: if false;
+        allow create: if isValidId(userId) && docId == 'info'
+          && isVerifiedOwner(userId)
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && docId == 'info'
+          && isVerifiedOwner(userId)
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'email', 'emailVerified', 'authProvider', 'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+
+      match /tasks/{taskId} {
+        allow get: if isValidId(userId) && isValidId(taskId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(taskId)
+          && isVerifiedOwner(userId)
+          && existsAfter(/databases/$(database)/documents/users/$(userId))
+          && isValidStudyTask(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(taskId)
+          && isVerifiedOwner(userId)
+          && isValidStudyTask(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'subject', 'priority', 'status', 'dueDate', 'notes', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(userId) && isValidId(taskId) && isVerifiedOwner(userId);
+      }
+
+      match /notes/{noteId} {
+        allow get: if isValidId(userId) && isValidId(noteId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(noteId)
+          && isVerifiedOwner(userId)
+          && existsAfter(/databases/$(database)/documents/users/$(userId))
+          && isValidStudyNote(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(noteId)
+          && isVerifiedOwner(userId)
+          && isValidStudyNote(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['subjectId', 'title', 'content', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(noteId) && isVerifiedOwner(userId);
+      }
+
+      match /studySessions/{sessionId} {
+        allow get: if isValidId(userId) && isValidId(sessionId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(sessionId)
+          && isVerifiedOwner(userId)
+          && existsAfter(/databases/$(database)/documents/users/$(userId))
+          && isValidStudySession(incoming(), userId)
+          && incoming().completedAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(sessionId) && isVerifiedOwner(userId);
+      }
+
+      match /progress/{itemId} {
+        allow get: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(itemId)
+          && isVerifiedOwner(userId)
+          && existsAfter(/databases/$(database)/documents/users/$(userId))
+          && isValidLearningProgress(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(itemId)
+          && isVerifiedOwner(userId)
+          && isValidLearningProgress(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().itemType == existing().itemType
+          && incoming().subjectId == existing().subjectId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['bookmarked', 'mastered', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(itemId) && isVerifiedOwner(userId);
+      }
+
+      match /transcripts/{semesterId} {
+        allow get: if isValidId(userId) && isValidId(semesterId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(semesterId)
+          && isVerifiedOwner(userId)
+          && existsAfter(/databases/$(database)/documents/users/$(userId))
+          && isValidCgpaSemester(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(semesterId)
+          && isVerifiedOwner(userId)
+          && isValidCgpaSemester(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'semesterName', 'scale', 'courses', 'totalCredits', 'gpa', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(semesterId) && isVerifiedOwner(userId);
+      }
+    }
+  }
+}

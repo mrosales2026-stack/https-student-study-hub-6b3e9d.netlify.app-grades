@@ -1,0 +1,6 @@
+{
+  "name": "Student Study Hub",
+  "description": "Academic workspace with curated CS and engineering study guides, cloud-synced study planner, exam prep, focus timer, CGPA calculator, and Firebase Gmail authentication.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
